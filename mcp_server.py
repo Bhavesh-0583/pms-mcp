@@ -15,7 +15,8 @@ from pms import (
     get_time_entries,
     get_employee_time_entries,
     get_employee_project_summary,
-    get_project_summary
+    get_project_summary,
+    get_project_time_summary
 )
 
 
@@ -430,4 +431,31 @@ if __name__ == "__main__":
 
     mcp.run(
         transport="streamable-http"
+    )
+
+
+# =====================================================
+# NEW TOOL: PROJECT TRAINING HOURS REPORT
+# =====================================================
+
+@mcp.tool()
+def get_project_training_hours_report(
+    project_id: int = 59,
+    start_date: str = "2026-11-01",
+    end_date: str = "2026-11-30"
+):
+    """
+    Get employee-wise training hours for a project.
+
+    Default project:
+    25 - 26 - Skill Training || E-learning
+
+    Default period:
+    November 2026
+    """
+
+    return get_project_time_summary(
+        project_id,
+        start_date,
+        end_date
     )
