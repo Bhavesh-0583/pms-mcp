@@ -14,9 +14,14 @@ from pms import (
     get_users_count,
     get_time_entries,
     get_employee_time_entries,
+    get_employee_project_summary,
     get_project_summary
 )
 
+
+# =====================================================
+# MCP SERVER
+# =====================================================
 
 mcp = FastMCP(
     "PMS",
@@ -24,18 +29,17 @@ mcp = FastMCP(
 )
 
 
-# ----------------------------------
+# =====================================================
 # PROJECT TOOLS
-# ----------------------------------
+# =====================================================
 
 @mcp.tool()
 def active_projects_count():
 
     """
-    Returns the exact total number of active projects
-    in the company PMS.
+    Returns the total number of active projects.
 
-    Use this tool whenever someone asks:
+    Use when users ask:
     - How many active projects do we have?
     - Count active projects.
     """
@@ -47,8 +51,7 @@ def active_projects_count():
 def projects_count():
 
     """
-    Returns the total number of projects
-    available in PMS.
+    Returns the total number of projects in PMS.
     """
 
     return get_projects_count()
@@ -59,24 +62,30 @@ def get_projects_list():
 
     """
     Returns the list of company projects.
-
-    Use this tool when someone requests
-    project names or project details.
     """
 
     projects = get_projects()
 
     return {
+
         "total_projects": len(projects),
+
         "projects": [
+
             {
-                "id": p.get("id"),
-                "name": p.get("name"),
-                "active": p.get("active"),
-                "status": p.get("status")
+                "id": project.get("id"),
+
+                "name": project.get("name"),
+
+                "active": project.get("active"),
+
+                "status": project.get("status")
             }
-            for p in projects
+
+            for project in projects
+
         ]
+
     }
 
 
@@ -84,7 +93,7 @@ def get_projects_list():
 def get_project_information(project_id: int):
 
     """
-    Get information about a specific PMS project.
+    Returns information about a specific project.
 
     Requires project ID.
     """
@@ -96,40 +105,51 @@ def get_project_information(project_id: int):
 def get_project_tasks_list(project_id: int):
 
     """
-    Get tasks and work packages for a specific project.
+    Returns tasks and work packages for a project.
     """
 
     tasks = get_project_tasks(project_id)
 
     return {
+
         "project_id": project_id,
+
         "total_tasks": len(tasks),
+
         "tasks": [
+
             {
                 "id": task.get("id"),
+
                 "subject": task.get("subject"),
+
                 "status": task.get("_links", {})
                                 .get("status", {})
                                 .get("title"),
+
                 "due_date": task.get("dueDate"),
+
                 "assignee": task.get("_links", {})
                                  .get("assignee", {})
                                  .get("title")
             }
+
             for task in tasks
+
         ]
+
     }
 
 
-# ----------------------------------
+# =====================================================
 # WORK PACKAGE TOOLS
-# ----------------------------------
+# =====================================================
 
 @mcp.tool()
 def work_packages_count():
 
     """
-    Returns total number of work packages.
+    Returns the total number of work packages.
     """
 
     return get_work_packages_count()
@@ -139,65 +159,85 @@ def work_packages_count():
 def get_all_work_packages():
 
     """
-    Get work packages from PMS.
-    Returns selected fields instead of complete raw records.
+    Returns work packages from PMS.
     """
 
     packages = get_work_packages()
 
     return {
+
         "total_work_packages": len(packages),
+
         "work_packages": [
+
             {
-                "id": p.get("id"),
-                "subject": p.get("subject"),
-                "due_date": p.get("dueDate"),
-                "status": p.get("_links", {})
-                            .get("status", {})
-                            .get("title"),
-                "project": p.get("_links", {})
-                             .get("project", {})
-                             .get("title"),
-                "assignee": p.get("_links", {})
-                              .get("assignee", {})
-                              .get("title")
+                "id": package.get("id"),
+
+                "subject": package.get("subject"),
+
+                "due_date": package.get("dueDate"),
+
+                "status": package.get("_links", {})
+                                .get("status", {})
+                                .get("title"),
+
+                "project": package.get("_links", {})
+                                  .get("project", {})
+                                  .get("title"),
+
+                "assignee": package.get("_links", {})
+                                   .get("assignee", {})
+                                   .get("title")
+
             }
-            for p in packages
+
+            for package in packages
+
         ]
+
     }
 
 
-# ----------------------------------
+# =====================================================
 # MILESTONE TOOLS
-# ----------------------------------
+# =====================================================
 
 @mcp.tool()
 def get_milestones_list():
 
     """
-    Returns only milestone records.
-
-    Use this tool when users ask about milestones.
+    Returns milestone records.
     """
 
     milestones = get_milestones()
 
     return {
+
         "total_milestones": len(milestones),
+
         "milestones": [
+
             {
-                "id": m.get("id"),
-                "subject": m.get("subject"),
-                "due_date": m.get("dueDate"),
-                "project": m.get("_links", {})
-                            .get("project", {})
-                            .get("title"),
-                "status": m.get("_links", {})
-                            .get("status", {})
-                            .get("title")
+                "id": milestone.get("id"),
+
+                "subject": milestone.get("subject"),
+
+                "due_date": milestone.get("dueDate"),
+
+                "project": milestone.get("_links", {})
+                                    .get("project", {})
+                                    .get("title"),
+
+                "status": milestone.get("_links", {})
+                                    .get("status", {})
+                                    .get("title")
+
             }
-            for m in milestones
+
+            for milestone in milestones
+
         ]
+
     }
 
 
@@ -205,9 +245,9 @@ def get_milestones_list():
 def overdue_milestones():
 
     """
-    Returns overdue milestones only.
+    Returns overdue milestones.
 
-    Use this tool when users ask:
+    Use when users ask:
     - Which milestones are overdue?
     - Show overdue milestones.
     """
@@ -215,9 +255,9 @@ def overdue_milestones():
     return get_overdue_milestones()
 
 
-# ----------------------------------
+# =====================================================
 # USER TOOLS
-# ----------------------------------
+# =====================================================
 
 @mcp.tool()
 def get_users_list():
@@ -229,15 +269,24 @@ def get_users_list():
     users = get_users()
 
     return {
+
         "total_users": len(users),
+
         "users": [
+
             {
-                "id": u.get("id"),
-                "name": u.get("name"),
-                "email": u.get("email")
+                "id": user.get("id"),
+
+                "name": user.get("name"),
+
+                "email": user.get("email")
+
             }
-            for u in users
+
+            for user in users
+
         ]
+
     }
 
 
@@ -245,15 +294,15 @@ def get_users_list():
 def users_count():
 
     """
-    Returns total registered PMS users.
+    Returns the total number of registered PMS users.
     """
 
     return get_users_count()
 
 
-# ----------------------------------
+# =====================================================
 # TIME ENTRY TOOLS
-# ----------------------------------
+# =====================================================
 
 @mcp.tool()
 def get_time_entries_list():
@@ -265,55 +314,120 @@ def get_time_entries_list():
     entries = get_time_entries()
 
     return {
+
         "total_entries": len(entries),
+
         "time_entries": [
+
             {
-                "id": e.get("id"),
-                "hours": e.get("hours", {}).get("raw"),
-                "spent_on": e.get("spentOn"),
-                "project": e.get("_links", {})
-                            .get("project", {})
-                            .get("title"),
-                "user": e.get("_links", {})
-                          .get("user", {})
-                          .get("title")
+                "id": entry.get("id"),
+
+                "hours": entry.get("hours"),
+
+                "spent_on": entry.get("spentOn"),
+
+                "project": entry.get("_links", {})
+                             .get("project", {})
+                             .get("title"),
+
+                "user": entry.get("_links", {})
+                           .get("user", {})
+                           .get("title")
+
             }
-            for e in entries
+
+            for entry in entries
+
         ]
+
     }
 
 
+# =====================================================
+# EMPLOYEE TIME SUMMARY
+# =====================================================
+
 @mcp.tool()
-def get_employee_time_summary(user_id: int):
+def get_employee_time_summary(
+    user_id: int,
+    start_date: str = None,
+    end_date: str = None
+):
 
     """
-    Returns total recorded working hours for a PMS user.
+    Returns an employee's recorded working hours.
 
-    Requires the user's PMS ID.
+    Parameters:
+    - user_id: PMS employee ID
+    - start_date: YYYY-MM-DD
+    - end_date: YYYY-MM-DD
+
+    Example:
+    user_id = 214
+    start_date = 2026-10-01
+    end_date = 2026-10-31
     """
 
-    return get_employee_time_entries(user_id)
+    return get_employee_time_entries(
+        user_id,
+        start_date,
+        end_date
+    )
 
 
-# ----------------------------------
+# =====================================================
+# EMPLOYEE PROJECT-WISE HOURS
+# =====================================================
+
+@mcp.tool()
+def get_employee_project_time_summary(
+    user_id: int,
+    start_date: str = None,
+    end_date: str = None
+):
+
+    """
+    Returns employee project-wise working hours.
+
+    Example:
+    Show Bhavesh's project-wise hours for October.
+    """
+
+    return get_employee_project_summary(
+        user_id,
+        start_date,
+        end_date
+    )
+
+
+# =====================================================
 # SERVER HEALTH
-# ----------------------------------
+# =====================================================
 
 @mcp.tool()
 def pms_connection_status():
 
     """
-    Check whether the PMS API is accessible.
+    Checks whether PMS API is accessible.
     """
 
     projects = get_projects_count()
 
     return {
+
         "connection": "Connected",
+
         "total_projects": projects["total_projects"]
+
     }
 
 
+# =====================================================
+# START SERVER
+# =====================================================
+
 if __name__ == "__main__":
 
-    mcp.run(transport="streamable-http")
+    mcp.run(
+        transport="streamable-http"
+    )
