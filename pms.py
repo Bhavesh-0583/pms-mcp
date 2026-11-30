@@ -565,3 +565,187 @@ def get_employee_project_summary(
         "project_wise_hours": result["project_wise_hours"]
 
     }
+
+
+# =====================================================
+# NEW: PROJECT-WISE EMPLOYEE TRAINING HOURS
+# =====================================================
+
+def get_project_time_summary(
+    project_id=59,
+    start_date="2026-11-01",
+    end_date="2026-11-30"
+):
+
+    # Filter time entries by project ID
+
+    filters = [
+        {
+            "project": {
+                "operator": "=",
+                "values": [str(project_id)]
+            }
+        }
+    ]
+
+    params = {
+        "filters": json.dumps(filters),
+        "pageSize": PAGE_SIZE
+    }
+
+    # Fetch all entries for this project
+
+    entries = get_all_pages(
+        "/api/v3/time_entries",
+        params
+    )
+
+    # Filter entries by date
+
+    matching_entries = []
+
+    for entry in entries:
+
+        spent_on = entry.get("spentOn", "")
+
+        if start_date and spent_on < start_date:
+            continue
+
+        if end_date and spent_on > end_date:
+            continue
+
+        matching_entries.append(entry)
+
+    # Group entries employee-wise
+
+    employees = {}
+
+    total_hours = 0.0
+
+    for entry in matching_entries:
+
+        user_id = get_link_id(entry, "user")
+
+        employee_name = (
+            get_link_title(entry, "user")
+            or "Unknown Employee"
+        )
+
+        hours = duration_to_hours(
+            entry.get("hours")
+        )
+
+        spent_on = entry.get("spentOn")
+
+        total_hours += hours
+
+        employee_key = str(user_id or employee_name)
+
+        if employee_key not in employees:
+
+            employees[employee_key] = {
+                "user_id": user_id,
+                "employee": employee_name,
+                "total_hours": 0.0,
+                "entry_count": 0,
+                "daily_hours": {},
+                "time_entries": []
+            }
+
+        employee = employees[employee_key]
+
+        employee["total_hours"] += hours
+
+        employee["entry_count"] += 1
+
+        # Daily hours
+
+        if spent_on:
+
+            employee["daily_hours"][spent_on] = (
+                employee["daily_hours"].get(spent_on, 0.0)
+                + hours
+            )
+
+        # Comment
+
+        comment_data = entry.get("comment")
+
+        if isinstance(comment_data, dict):
+            comment = comment_data.get("raw")
+        else:
+            comment = comment_data
+
+        # Individual time entry
+
+        employee["time_entries"].append({
+
+            "time_entry_id": entry.get("id"),
+
+            "date": spent_on,
+
+            "hours": round(hours, 2),
+
+            "duration": entry.get("hours"),
+
+            "work_package": get_link_title(
+                entry,
+                "workPackage"
+            ),
+
+            "comment": comment
+
+        })
+
+    # Format employee results
+
+    employee_list = []
+
+    for employee in employees.values():
+
+        employee["total_hours"] = round(
+            employee["total_hours"], 2
+        )
+
+        employee["daily_hours"] = [
+
+            {
+                "date": day,
+                "total_hours": round(hours, 2)
+            }
+
+            for day, hours in sorted(
+                employee["daily_hours"].items()
+            )
+
+        ]
+
+        employee_list.append(employee)
+
+    # Sort employees alphabetically
+
+    employee_list.sort(
+        key=lambda x: x["employee"].lower()
+    )
+
+    return {
+
+        "project_id": project_id,
+
+        "project_name": "25 - 26 - Skill Training || E-learning",
+
+        "start_date": start_date,
+
+        "end_date": end_date,
+
+        "total_time_entries": len(matching_entries),
+
+        "total_employees_with_entries": len(employee_list),
+
+        "total_hours": round(total_hours, 2),
+
+        "employees": employee_list,
+
+        "note": "Only employees who recorded time entries are included."
+
+    }
