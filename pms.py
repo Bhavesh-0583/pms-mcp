@@ -1,134 +1,212 @@
 import os
+import re
 import json
 import requests
 
-from dotenv import load_dotenv
+from urllib.parse import urljoin
+from datetime import date
+from requests.auth import HTTPBasicAuth
 
-load_dotenv()
 
-BASE_URL = os.getenv("PMS_URL", "").rstrip("/")
+# =====================================================
+# CONFIGURATION
+# =====================================================
+
+BASE_URL = os.getenv("PMS_URL", "https://pms.ditinteractive.com").rstrip("/")
 API_KEY = os.getenv("PMS_API_KEY")
 
-AUTH = ("apikey", API_KEY)
-
-TIMEOUT = 30
 PAGE_SIZE = 100
 
+if not API_KEY:
+    raise ValueError("PMS_API_KEY environment variable is missing")
 
-# ----------------------------------
+
+AUTH = HTTPBasicAuth("apikey", API_KEY)
+
+HEADERS = {
+    "Accept": "application/hal+json",
+    "Content-Type": "application/json"
+}
+
+
+# =====================================================
 # COMMON API REQUEST FUNCTION
-# ----------------------------------
+# =====================================================
 
 def pms_request(endpoint, params=None):
 
-    if not BASE_URL or not API_KEY:
-        raise ValueError("PMS_URL or PMS_API_KEY is missing.")
+    url = urljoin(BASE_URL + "/", endpoint.lstrip("/"))
 
-    url = f"{BASE_URL}{endpoint}"
+    response = requests.get(
+        url,
+        auth=AUTH,
+        headers=HEADERS,
+        params=params,
+        timeout=60
+    )
 
-    try:
-        response = requests.get(
-            url,
-            auth=AUTH,
-            params=params,
-            timeout=TIMEOUT
-        )
+    response.raise_for_status()
 
-        response.raise_for_status()
-
-        return response.json()
-
-    except requests.exceptions.Timeout:
-        raise Exception("PMS API request timed out.")
-
-    except requests.exceptions.HTTPError as e:
-        raise Exception(f"PMS API HTTP error: {e}")
-
-    except requests.exceptions.RequestException as e:
-        raise Exception(f"PMS API connection error: {e}")
-
-    except ValueError:
-        raise Exception("PMS API returned invalid JSON.")
+    return response.json()
 
 
-# ----------------------------------
-# PAGINATION
-# ----------------------------------
+# =====================================================
+# PAGINATION FUNCTION
+# =====================================================
 
-def get_all_pages(endpoint, params=None):
+def get_all_pages(endpoint, params=None, max_pages=None):
 
-    all_items = []
-    offset = 1
+    results = []
 
-    while True:
+    current_endpoint = endpoint
+    current_params = params.copy() if params else None
 
-        query_params = {
-            "pageSize": PAGE_SIZE,
-            "offset": offset
-        }
+    page_count = 0
 
-        if params:
-            query_params.update(params)
+    while current_endpoint:
 
         data = pms_request(
-            endpoint,
-            params=query_params
+            current_endpoint,
+            current_params
         )
 
-        items = data.get("_embedded", {}).get("elements", [])
+        elements = data.get("_embedded", {}).get("elements", [])
 
-        if not items:
+        results.extend(elements)
+
+        page_count += 1
+
+        if max_pages and page_count >= max_pages:
             break
 
-        all_items.extend(items)
+        next_link = data.get("_links", {}).get("nextByOffset", {})
 
-        if len(items) < PAGE_SIZE:
+        next_href = next_link.get("href")
+
+        if not next_href:
             break
 
-        offset += PAGE_SIZE
+        current_endpoint = next_href
+        current_params = None
 
-    return all_items
+    return results
 
 
-# ----------------------------------
+# =====================================================
+# SAFE DATA HELPERS
+# =====================================================
+
+def safe_dict(value):
+
+    if isinstance(value, dict):
+        return value
+
+    return {}
+
+
+def get_link_title(data, link_name):
+
+    links = safe_dict(data.get("_links"))
+
+    link = safe_dict(links.get(link_name))
+
+    return link.get("title")
+
+
+def get_link_id(data, link_name):
+
+    links = safe_dict(data.get("_links"))
+
+    link = safe_dict(links.get(link_name))
+
+    href = link.get("href", "")
+
+    if href:
+        return href.rstrip("/").split("/")[-1]
+
+    return None
+
+
+# =====================================================
+# ISO DURATION TO HOURS
+# =====================================================
+
+def duration_to_hours(duration):
+
+    if not duration:
+        return 0.0
+
+    if isinstance(duration, (int, float)):
+        return float(duration)
+
+    if not isinstance(duration, str):
+        return 0.0
+
+    pattern = (
+        r"^(-)?P"
+        r"(?:(\d+(?:\.\d+)?)D)?"
+        r"(?:T"
+        r"(?:(\d+(?:\.\d+)?)H)?"
+        r"(?:(\d+(?:\.\d+)?)M)?"
+        r"(?:(\d+(?:\.\d+)?)S)?"
+        r")?$"
+    )
+
+    match = re.match(pattern, duration)
+
+    if not match:
+        return 0.0
+
+    negative, days, hours, minutes, seconds = match.groups()
+
+    total = (
+        float(days or 0) * 24
+        + float(hours or 0)
+        + float(minutes or 0) / 60
+        + float(seconds or 0) / 3600
+    )
+
+    if negative:
+        total *= -1
+
+    return round(total, 4)
+
+
+# =====================================================
 # PROJECT FUNCTIONS
-# ----------------------------------
+# =====================================================
 
 def get_projects():
 
-    return get_all_pages("/api/v3/projects")
+    return get_all_pages(
+        "/api/v3/projects",
+        {"pageSize": PAGE_SIZE}
+    )
 
 
 def get_projects_count():
 
-    projects = get_projects()
+    data = pms_request(
+        "/api/v3/projects",
+        {"pageSize": 1}
+    )
 
     return {
-        "total_projects": len(projects)
+        "total_projects": data.get("total", 0)
     }
 
 
 def get_active_projects_count():
 
-    filters = json.dumps([
-        {
-            "active": {
-                "operator": "=",
-                "values": ["t"]
-            }
-        }
-    ])
+    projects = get_projects()
 
-    data = pms_request(
-        "/api/v3/projects",
-        params={
-            "pageSize": 1,
-            "filters": filters
-        }
-    )
+    active_projects = [
+        project for project in projects
+        if project.get("active") is True
+    ]
 
     return {
-        "active_projects": data.get("total", 0)
+        "active_projects": len(active_projects)
     }
 
 
@@ -139,21 +217,30 @@ def get_project_details(project_id):
     )
 
 
-# ----------------------------------
+def get_project_summary(project_id):
+
+    project = get_project_details(project_id)
+
+    return {
+        "id": project.get("id"),
+        "name": project.get("name"),
+        "description": project.get("description"),
+        "active": project.get("active"),
+        "status": project.get("status"),
+        "created_at": project.get("createdAt"),
+        "updated_at": project.get("updatedAt")
+    }
+
+
+# =====================================================
 # WORK PACKAGE FUNCTIONS
-# ----------------------------------
+# =====================================================
 
 def get_work_packages():
 
     return get_all_pages(
-        "/api/v3/work_packages"
-    )
-
-
-def get_project_tasks(project_id):
-
-    return get_all_pages(
-        f"/api/v3/projects/{project_id}/work_packages"
+        "/api/v3/work_packages",
+        {"pageSize": PAGE_SIZE}
     )
 
 
@@ -161,7 +248,7 @@ def get_work_packages_count():
 
     data = pms_request(
         "/api/v3/work_packages",
-        params={"pageSize": 1}
+        {"pageSize": 1}
     )
 
     return {
@@ -169,170 +256,312 @@ def get_work_packages_count():
     }
 
 
-# ----------------------------------
-# MILESTONE FUNCTIONS
-# ----------------------------------
+def get_project_tasks(project_id):
 
-def get_milestones():
-
-    filters = json.dumps([
+    filters = [
         {
-            "is_milestone": {
+            "project": {
                 "operator": "=",
-                "values": ["t"]
+                "values": [str(project_id)]
             }
         }
-    ])
+    ]
+
+    params = {
+        "filters": json.dumps(filters),
+        "pageSize": PAGE_SIZE
+    }
 
     return get_all_pages(
         "/api/v3/work_packages",
-        params={"filters": filters}
+        params
     )
+
+
+# =====================================================
+# MILESTONE FUNCTIONS
+# =====================================================
+
+def get_milestones():
+
+    work_packages = get_work_packages()
+
+    milestones = []
+
+    for package in work_packages:
+
+        package_type = get_link_title(package, "type")
+
+        if package_type and package_type.lower() == "milestone":
+            milestones.append(package)
+
+    return milestones
 
 
 def get_overdue_milestones():
 
-    filters = json.dumps([
-        {
-            "is_milestone": {
-                "operator": "=",
-                "values": ["t"]
-            }
-        },
-        {
-            "status": {
-                "operator": "o",
-                "values": []
-            }
-        },
-        {
-            "due_date": {
-                "operator": "<t-",
-                "values": ["0"]
-            }
-        }
-    ])
+    today = date.today().isoformat()
 
-    milestones = get_all_pages(
-        "/api/v3/work_packages",
-        params={"filters": filters}
-    )
+    milestones = get_milestones()
 
-    results = []
+    overdue = []
 
     for milestone in milestones:
 
-        results.append({
-            "id": milestone.get("id"),
-            "subject": milestone.get("subject"),
-            "due_date": milestone.get("dueDate"),
-            "status": milestone.get("_links", {})
-                                  .get("status", {})
-                                  .get("title"),
-            "project": milestone.get("_links", {})
-                                 .get("project", {})
-                                 .get("title")
-        })
+        due_date = milestone.get("dueDate")
+
+        if due_date and due_date < today:
+
+            status = get_link_title(milestone, "status")
+
+            overdue.append({
+                "id": milestone.get("id"),
+                "subject": milestone.get("subject"),
+                "due_date": due_date,
+                "project": get_link_title(milestone, "project"),
+                "status": status
+            })
 
     return {
-        "total_overdue_milestones": len(results),
-        "milestones": results
+        "total_overdue_milestones": len(overdue),
+        "overdue_milestones": overdue
     }
 
 
-# ----------------------------------
+# =====================================================
 # USER FUNCTIONS
-# ----------------------------------
+# =====================================================
 
 def get_users():
 
     return get_all_pages(
-        "/api/v3/users"
+        "/api/v3/users",
+        {"pageSize": PAGE_SIZE}
     )
 
 
 def get_users_count():
 
-    users = get_users()
+    data = pms_request(
+        "/api/v3/users",
+        {"pageSize": 1}
+    )
 
     return {
-        "total_users": len(users)
+        "total_users": data.get("total", 0)
     }
 
 
-# ----------------------------------
+# =====================================================
 # TIME ENTRY FUNCTIONS
-# ----------------------------------
+# =====================================================
 
 def get_time_entries():
 
     return get_all_pages(
-        "/api/v3/time_entries"
+        "/api/v3/time_entries",
+        {"pageSize": PAGE_SIZE}
     )
 
 
-def get_employee_time_entries(user_id):
+# =====================================================
+# EMPLOYEE TIME ENTRIES
+# =====================================================
 
-    filters = json.dumps([
+def get_employee_time_entries(
+    user_id,
+    start_date=None,
+    end_date=None
+):
+
+    filters = [
         {
             "user": {
                 "operator": "=",
                 "values": [str(user_id)]
             }
         }
-    ])
+    ]
+
+    params = {
+        "filters": json.dumps(filters),
+        "pageSize": PAGE_SIZE
+    }
 
     entries = get_all_pages(
         "/api/v3/time_entries",
-        params={"filters": filters}
+        params
     )
 
-    results = []
+    # Filter by start date
 
-    total_hours = 0
+    if start_date:
+
+        entries = [
+            entry for entry in entries
+            if entry.get("spentOn", "") >= start_date
+        ]
+
+    # Filter by end date
+
+    if end_date:
+
+        entries = [
+            entry for entry in entries
+            if entry.get("spentOn", "") <= end_date
+        ]
+
+    total_hours = 0.0
+
+    project_hours = {}
+
+    daily_hours = {}
+
+    formatted_entries = []
 
     for entry in entries:
 
-        hours = entry.get("hours", {}).get("raw", 0)
-
-        try:
-            hours = float(hours or 0)
-        except (ValueError, TypeError):
-            hours = 0
+        hours = duration_to_hours(
+            entry.get("hours")
+        )
 
         total_hours += hours
 
-        results.append({
+        spent_on = entry.get("spentOn")
+
+        project_name = get_link_title(
+            entry,
+            "project"
+        ) or "Unknown Project"
+
+        user_name = get_link_title(
+            entry,
+            "user"
+        )
+
+        work_package = get_link_title(
+            entry,
+            "workPackage"
+        )
+
+        comment_data = entry.get("comment")
+
+        if isinstance(comment_data, dict):
+            comment = comment_data.get("raw")
+        else:
+            comment = comment_data
+
+        # Project-wise hours
+
+        if project_name not in project_hours:
+            project_hours[project_name] = 0.0
+
+        project_hours[project_name] += hours
+
+        # Daily hours
+
+        if spent_on:
+
+            if spent_on not in daily_hours:
+                daily_hours[spent_on] = 0.0
+
+            daily_hours[spent_on] += hours
+
+        formatted_entries.append({
+
             "id": entry.get("id"),
-            "hours": hours,
-            "spent_on": entry.get("spentOn"),
-            "comment": entry.get("comment", {}).get("raw"),
-            "project": entry.get("_links", {})
-                           .get("project", {})
-                           .get("title")
+
+            "employee": user_name,
+
+            "date": spent_on,
+
+            "hours": round(hours, 2),
+
+            "duration": entry.get("hours"),
+
+            "project": project_name,
+
+            "work_package": work_package,
+
+            "comment": comment
+
+        })
+
+    # Format project summary
+
+    project_summary = []
+
+    for project, hours in project_hours.items():
+
+        project_summary.append({
+
+            "project": project,
+
+            "total_hours": round(hours, 2)
+
+        })
+
+    # Format daily summary
+
+    daily_summary = []
+
+    for day, hours in sorted(daily_hours.items()):
+
+        daily_summary.append({
+
+            "date": day,
+
+            "total_hours": round(hours, 2)
+
         })
 
     return {
+
         "user_id": user_id,
+
+        "start_date": start_date,
+
+        "end_date": end_date,
+
+        "total_entries": len(entries),
+
         "total_hours": round(total_hours, 2),
-        "total_entries": len(results),
-        "entries": results
+
+        "project_wise_hours": project_summary,
+
+        "daily_hours": daily_summary,
+
+        "time_entries": formatted_entries
+
     }
 
 
-# ----------------------------------
-# PROJECT SUMMARY
-# ----------------------------------
+# =====================================================
+# EMPLOYEE PROJECT SUMMARY
+# =====================================================
 
-def get_project_summary(project_id):
+def get_employee_project_summary(
+    user_id,
+    start_date=None,
+    end_date=None
+):
 
-    project = get_project_details(project_id)
+    result = get_employee_time_entries(
+        user_id,
+        start_date,
+        end_date
+    )
 
     return {
-        "project_id": project_id,
-        "project_name": project.get("name"),
-        "description": project.get("description", {}).get("raw"),
-        "status": project.get("status"),
-        "created_at": project.get("createdAt"),
-        "updated_at": project.get("updatedAt")
+
+        "user_id": user_id,
+
+        "start_date": start_date,
+
+        "end_date": end_date,
+
+        "total_hours": result["total_hours"],
+
+        "project_wise_hours": result["project_wise_hours"]
+
     }
