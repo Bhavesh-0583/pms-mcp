@@ -244,7 +244,11 @@ def get_work_packages():
     )
 
 def get_client_users():
-    return get_all_pages("/api/v3/client_users")
+    data = pms_request("/api/v3/client_users")
+
+    return {
+        "raw_response": data
+    }
 
 
 def get_work_packages_count():
