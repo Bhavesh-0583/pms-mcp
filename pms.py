@@ -243,13 +243,6 @@ def get_work_packages():
         {"pageSize": PAGE_SIZE}
     )
 
-def get_client_users():
-    data = pms_request("/api/v3/client_users")
-
-    return {
-        "raw_response": data
-    }
-
 
 def get_work_packages_count():
 
@@ -346,6 +339,10 @@ def get_users():
         {"pageSize": PAGE_SIZE}
     )
 
+def get_project_client_user(project_id):
+    return pms_request(
+        f"/api/v3/projects/{project_id}/client_user"
+    )
 
 def get_users_count():
 
