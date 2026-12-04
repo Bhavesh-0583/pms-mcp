@@ -243,6 +243,9 @@ def get_work_packages():
         {"pageSize": PAGE_SIZE}
     )
 
+def get_client_users():
+    return get_all_pages("/api/v3/client_users")
+
 
 def get_work_packages_count():
 
