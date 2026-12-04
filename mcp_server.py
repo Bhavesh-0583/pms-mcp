@@ -16,7 +16,8 @@ from pms import (
     get_employee_time_entries,
     get_employee_project_summary,
     get_project_summary,
-    get_project_time_summary
+    get_project_time_summary,
+    get_client_users
 )
 
 
@@ -100,6 +101,14 @@ def get_project_information(project_id: int):
     """
 
     return get_project_summary(project_id)
+
+
+@mcp.tool()
+def get_client_users_list():
+    """
+    Get all client users from PMS
+    """
+    return get_client_users()
 
 
 @mcp.tool()
